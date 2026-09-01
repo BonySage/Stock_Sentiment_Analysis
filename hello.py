@@ -7,26 +7,47 @@ from dotenv import load_dotenv
 
 load_dotenv()
 api_key = os.getenv("API_KEY")
+def get_news(ticker):
+    url = f'https://www.alphavantage.co/query?function=NEWS_SENTIMENT&tickers={ticker}&apikey={api_key}'
+
+    
+
+    try:
+        r = requests.get(url)
+        
+    except requests.exceptions.RequestException as e :
+        print(f"Network error: {e}")
+        return None
+    
+    if r.status_code != 200:
+        print(f"Bad Status code: {r.status_code}")
+        return None
+    data = r.json()
+
+    
+    if "Note" in data or "Information" in data or "Error Message" in data:
+            error_msg = data.get('Note') or data.get('Information') or data.get('Error Message')
+            print(f"API error: {error_msg}")
+            return None
+    
+    if len(data.get("feed", [])) == 0:
+        print(f"No news found for ticker: {ticker}")
+        return None
+    
+    
+    
+    return data
+
+ticker = input("Enter the ticker name: ")
+result = get_news(ticker)
+if result is not None:
+    # print(f"Got {len(result['feed'])} articles for {ticker}")
+    # print(result["feed"]["summary"])
+    print(list(result.keys()))
+    
+   
 
 
-url = 'https://www.alphavantage.co/query?function=NEWS_SENTIMENT&tickers=AAPL&apikey=api_key'
-r = requests.get(url)
-data = r.json()
-# print(data)
-# print(data.keys())
-print(data["sentiment_score_definition"])  
-'''The sentiment score is between the -1 to +1, -1 being the bear called bearish and +1 being the bull called bullish(stockamrket meaning)
-and O is being the neutral'''
 
 
-
-# print(data["items"])
-'''This print the items on the dict '''
-
-
-# print(data["relevance_score_definition"])
-"'This one is about the content, how relevant is it. So it is from 0 to 1'"
-
-# print(data["feed"][0])
-
-'''Note: the time published of the article are all in UTC timezone'''
+    
