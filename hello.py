@@ -3,6 +3,7 @@ import pandas as pd
 import requests
 import os
 from dotenv import load_dotenv
+import json
 
 
 load_dotenv()
@@ -20,7 +21,7 @@ def get_news(ticker):
         return None
     
     if r.status_code != 200:
-        print(f"Bad Status code: {r.status_code}")
+        print(f"Bad Status code: {r.status_code}") 
         return None
     data = r.json()
 
@@ -38,16 +39,52 @@ def get_news(ticker):
     
     return data
 
-ticker = input("Enter the ticker name: ")
-result = get_news(ticker)
-if result is not None:
+target_ticker = input("Enter the ticker name: ")
+
+
+if os.path.exists("sample_response.json"):
+    with open ("sample_response.json", "r") as f:
+        result = json.load(f)
+
+else:
+    result = get_news(target_ticker)
+    with open ("sample_response.json", "w") as f:
+        json.dump(result, f)
+        
+
+
+# if result is not None:
     # print(f"Got {len(result['feed'])} articles for {ticker}")
     # print(result["feed"]["summary"])
-    print(list(result.keys()))
+    # print(list(result["feed"]))
     
-   
-
-
-
-
+    # for article in result["feed"]:
+        # print(article["title"])
+        
     
+
+articles = []
+
+for article in result["feed"]:
+    
+    for ts in article["ticker_sentiment"]:
+        if ts["ticker"] == target_ticker:
+            
+            article_data = {
+                "title" : article["title"],
+                "time_published": article["time_published"],
+                "source": article["source"],
+                "ticker_sentiment_score": ts["ticker_sentiment_score"],
+                "ticker_sentiment_label": ts["ticker_sentiment_label"],
+                "relevance_score":ts["relevance_score"]
+
+            }
+            articles.append(article_data)
+            break
+
+df = pd.DataFrame(articles)
+print(df.head())
+print(df.info())
+
+        
+        
