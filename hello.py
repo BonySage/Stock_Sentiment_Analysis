@@ -83,6 +83,12 @@ for article in result["feed"]:
             break
 
 df = pd.DataFrame(articles)
+
+
+df["ticker_sentiment_score"] = df["ticker_sentiment_score"].astype(float)
+df["relevance_score"] = df["relevance_score"].astype(float)
+df["time_published"] = pd.to_datetime(df["time_published"], format="%Y%m%dT%H%M%S")
+
 print(df.head())
 print(df.info())
 
