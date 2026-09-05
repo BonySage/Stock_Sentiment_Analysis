@@ -4,7 +4,7 @@ import requests
 import os
 from dotenv import load_dotenv
 import json
-
+import yfinance as yf
 
 load_dotenv()
 api_key = os.getenv("API_KEY")
@@ -40,16 +40,18 @@ def get_news(ticker):
     return data
 
 target_ticker = input("Enter the ticker name: ")
+result = get_news(target_ticker)
 
 
-if os.path.exists("sample_response.json"):
-    with open ("sample_response.json", "r") as f:
-        result = json.load(f)
 
-else:
-    result = get_news(target_ticker)
-    with open ("sample_response.json", "w") as f:
-        json.dump(result, f)
+# if os.path.exists("sample_response.json"):
+#     with open ("sample_response.json", "r") as f:
+#         result = json.load(f)
+
+# else:
+#     result = get_news(target_ticker)
+#     with open ("sample_response.json", "w") as f:
+#         json.dump(result, f)
         
 
 
@@ -89,8 +91,12 @@ df["ticker_sentiment_score"] = df["ticker_sentiment_score"].astype(float)
 df["relevance_score"] = df["relevance_score"].astype(float)
 df["time_published"] = pd.to_datetime(df["time_published"], format="%Y%m%dT%H%M%S")
 
-print(df.head())
-print(df.info())
+# print(df.head())
+# print(df.info())
 
-        
-        
+
+# print(df["time_published"].min(), df["time_published"].max())
+
+price_df = yf.download(target_ticker, period="1mo")
+print(price_df.head())
+print(price_df.info())
