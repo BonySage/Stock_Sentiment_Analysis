@@ -5,7 +5,7 @@ import os
 from dotenv import load_dotenv
 import json
 import yfinance as yf
-
+from transformers import pipeline
 load_dotenv()
 api_key = os.getenv("API_KEY")
 def get_news(ticker):
@@ -40,28 +40,26 @@ def get_news(ticker):
     return data
 
 target_ticker = input("Enter the ticker name: ")
-result = get_news(target_ticker)
+# result = get_news(target_ticker)
 
 
 
-# if os.path.exists("sample_response.json"):
-#     with open ("sample_response.json", "r") as f:
-#         result = json.load(f)
+if os.path.exists("sample_response.json"):
+    with open ("sample_response.json", "r") as f:
+        result = json.load(f)
 
-# else:
-#     result = get_news(target_ticker)
-#     with open ("sample_response.json", "w") as f:
-#         json.dump(result, f)
+else:
+    result = get_news(target_ticker)
+    with open ("sample_response.json", "w") as f:
+        json.dump(result, f)
         
 
 
 # if result is not None:
-    # print(f"Got {len(result['feed'])} articles for {ticker}")
-    # print(result["feed"]["summary"])
-    # print(list(result["feed"]))
-    
-    # for article in result["feed"]:
-        # print(article["title"])
+#     print(f"Got {len(result['feed'])} articles for {target_ticker}")
+#     print(result["feed"][0]["summary"])
+#     print(list(result["feed"]))
+
         
     
 
@@ -74,6 +72,7 @@ for article in result["feed"]:
             
             article_data = {
                 "title" : article["title"],
+                "summary": article["summary"],
                 "time_published": article["time_published"],
                 "source": article["source"],
                 "ticker_sentiment_score": ts["ticker_sentiment_score"],
@@ -98,5 +97,15 @@ df["time_published"] = pd.to_datetime(df["time_published"], format="%Y%m%dT%H%M%
 # print(df["time_published"].min(), df["time_published"].max())
 
 price_df = yf.download(target_ticker, period="1mo")
-print(price_df.head())
-print(price_df.info())
+# print(price_df.head())
+# print(price_df.info())
+
+#pipepline check
+
+sentiment_pipeline = pipeline("sentiment-analysis", model="distilbert-base-uncased-finetuned-sst-2-english")
+
+for i in range(5):
+    print(df["title"][i])
+    print(sentiment_pipeline(df["summary"][i]))
+    print("---")
+
