@@ -90,22 +90,26 @@ df["ticker_sentiment_score"] = df["ticker_sentiment_score"].astype(float)
 df["relevance_score"] = df["relevance_score"].astype(float)
 df["time_published"] = pd.to_datetime(df["time_published"], format="%Y%m%dT%H%M%S")
 
-# print(df.head())
-# print(df.info())
 
-
-# print(df["time_published"].min(), df["time_published"].max())
-
-price_df = yf.download(target_ticker, period="1mo")
-# print(price_df.head())
-# print(price_df.info())
-
+df_filtered = df[df["relevance_score"] >= 0.5].reset_index(drop=True)
 #pipepline check
-
 sentiment_pipeline = pipeline("sentiment-analysis", model="distilbert-base-uncased-finetuned-sst-2-english")
+sentiments = []
+for summary in df_filtered["summary"]:
+    result = sentiment_pipeline(summary)[0]
+    label = result["label"]
+    score = result["score"]
+    signed_score = score if label == "POSITIVE" else -score
+    sentiments.append({"label": label, "signed_score":signed_score})
 
-for i in range(5):
-    print(df["title"][i])
-    print(sentiment_pipeline(df["summary"][i]))
-    print("---")
 
+sentiment_df = pd.DataFrame(sentiments)
+df_filtered["hf_label"] = sentiment_df["label"]
+df_filtered["hf_signed_score"] = sentiment_df["signed_score"]
+
+print(df_filtered[["title", "hf_label","hf_signed_score", "ticker_sentiment_score"]])
+
+
+
+pd.set_option('display.max_columns', None)
+pd.set_option('display.width', None)
