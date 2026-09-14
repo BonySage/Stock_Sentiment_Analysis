@@ -101,13 +101,39 @@ for summary in df_filtered["summary"]:
     score = result["score"]
     signed_score = score if label == "POSITIVE" else -score
     sentiments.append({"label": label, "signed_score":signed_score})
-
-
+    
 sentiment_df = pd.DataFrame(sentiments)
 df_filtered["hf_label"] = sentiment_df["label"]
 df_filtered["hf_signed_score"] = sentiment_df["signed_score"]
 
 print(df_filtered[["title", "hf_label","hf_signed_score", "ticker_sentiment_score"]])
+
+ 
+ 
+finbert_pipeline = pipeline("sentiment-analysis", model="ProsusAI/finbert")
+# this is was required since the finbert model give the three output the positive, negative and the netural
+
+def to_signed_score(label,score):
+    if label.lower() == "positive":
+        return score
+    elif label.lower() == "negative":
+        return -score
+    else:
+        return 0.0
+    
+finbert_results =[]
+
+for summary in df_filtered["summary"]:
+    result = finbert_pipeline(summary)[0]
+    label = result["label"]
+    score = result["score"]
+    signed_score = to_signed_score(label, score)
+    finbert_results.append({"label": label, "signed_score": signed_score})
+
+finbert_df = pd.DataFrame(finbert_results)
+df_filtered["finbert_label"] = finbert_df["label"]
+df_filtered["finbert_signed_score"] = finbert_df["signed_score"]
+print(df_filtered[["title", "ticker_sentiment_score", "hf_label","hf_signed_score", "finbert_label", "finbert_signed_score"]])
 
 
 
