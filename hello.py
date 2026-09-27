@@ -105,8 +105,9 @@ for summary in df_filtered["summary"]:
 sentiment_df = pd.DataFrame(sentiments)
 df_filtered["hf_label"] = sentiment_df["label"]
 df_filtered["hf_signed_score"] = sentiment_df["signed_score"]
-
-print(df_filtered[["title", "hf_label","hf_signed_score", "ticker_sentiment_score"]])
+pd.set_option('display.max_columns', None)
+pd.set_option('display.width', None)
+# print(df_filtered[["title", "hf_label","hf_signed_score", "ticker_sentiment_score"]])
 
  
  
@@ -133,9 +134,56 @@ for summary in df_filtered["summary"]:
 finbert_df = pd.DataFrame(finbert_results)
 df_filtered["finbert_label"] = finbert_df["label"]
 df_filtered["finbert_signed_score"] = finbert_df["signed_score"]
-print(df_filtered[["title", "ticker_sentiment_score", "hf_label","hf_signed_score", "finbert_label", "finbert_signed_score"]])
-
-
-
 pd.set_option('display.max_columns', None)
 pd.set_option('display.width', None)
+# print(df_filtered[["title", "ticker_sentiment_score", "hf_label","hf_signed_score", "finbert_label", "finbert_signed_score"]])
+
+
+
+
+#extracting the date only
+df_filtered["date"] = df_filtered["time_published"].dt.date
+# print(df_filtered[["time_published", "date"]].head())
+
+
+#Group By
+
+daily_sentiment = df_filtered.groupby("date").agg(
+    alpha_vantage_avg = ("ticker_sentiment_score", "mean"),
+    finbert_avg = ("finbert_signed_score", "mean"),
+    article_count = ("title", "count")
+).reset_index()
+
+# print(daily_sentiment)
+
+#Now we're pulling the stock data from the yfinance
+
+#pulling the full price data from the certain data range
+price_df = yf.download(target_ticker, start= "2026-08-28", end="2026-09-03")
+price_df.columns = price_df.columns.get_level_values(0)
+price_df_reset = price_df.reset_index()
+price_df_reset["Date"] = price_df_reset["Date"].dt.date
+
+merged = pd.merge(daily_sentiment, price_df_reset, left_on="date", right_on="Date", how="inner")
+# print(merged)
+
+#Building the dual axis chart
+fig, ax1 = plt.subplots(figsize=(10,6))
+
+#price on the left axis
+ax1.plot(merged["date"], merged["Close"], color="tab:blue", marker="o", label="AAPL Close Price")
+ax1.set_xlabel("Date")
+ax1.set_ylabel("Price($)", color = "tab:blue")
+ax1.tick_params(axis="y", labelcolor="tab:blue")
+
+#sentiment on the right axis
+ax2 = ax1.twinx()
+ax2.plot(merged["date"], merged["alpha_vantage_avg"], color="tab:green", marker="s", label="Alpha Vantage Sentiment")
+ax2.plot(merged["date"], merged["finbert_avg"], color = "tab:orange", marker="^", label="FinBERT Sentiment")
+ax2.set_ylabel("Sentiment Score", color="tab:red")
+ax2.tick_params(axis="y", labelcolor ="tab:red")
+
+plt.title(f"{target_ticker}: Price VS News Sentiment ")
+fig.legend(loc="upper left", bbox_to_anchor=(0.1,0.9))
+plt.tight_layout()
+plt.show()

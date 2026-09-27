@@ -1,0 +1,26 @@
+# print(data)
+# print(data.keys())
+# print(data["sentiment_score_definition"])  
+'''The sentiment score is between the -1 to +1, -1 being the bear called bearish and +1 being the bull called bullish(stockamrket meaning)
+and O is being the neutral'''
+
+
+
+# print(data["items"])
+'''This print the items on the dict '''
+
+
+# print(data["relevance_score_definition"])
+
+"'This one is about the content, how relevant is it. So it is from 0 to 1'"
+
+# print(data["feed"][0])
+
+'''Note: the time published of the article are all in UTC timezone'''
+
+# print(data["feed"])
+
+
+All of the items it has on the feeds:
+['title', 'url', 'time_published', 'authors', 'summary', 'banner_image', 'source', 'category_within_source', 
+'source_domain', 'topics', 'overall_sentiment_score', 'overall_sentiment_label', 'ticker_sentiment']
