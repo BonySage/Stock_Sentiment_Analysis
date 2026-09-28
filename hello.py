@@ -39,49 +39,31 @@ def get_news(ticker):
     
     return data
 
-target_ticker = input("Enter the ticker name: ")
-# result = get_news(target_ticker)
+tickers = ["AAPL", "MU", "NVDA","SNDK", "SPCX"]
+for target_ticker in tickers:
+    
 
-
-
-if os.path.exists("sample_response.json"):
-    with open ("sample_response.json", "r") as f:
-        result = json.load(f)
-
-else:
     result = get_news(target_ticker)
-    with open ("sample_response.json", "w") as f:
-        json.dump(result, f)
-        
+    if result is not None:
+        articles = []
 
-
-# if result is not None:
-#     print(f"Got {len(result['feed'])} articles for {target_ticker}")
-#     print(result["feed"][0]["summary"])
-#     print(list(result["feed"]))
-
-        
-    
-
-articles = []
-
-for article in result["feed"]:
-    
-    for ts in article["ticker_sentiment"]:
-        if ts["ticker"] == target_ticker:
+        for article in result["feed"]:
             
-            article_data = {
-                "title" : article["title"],
-                "summary": article["summary"],
-                "time_published": article["time_published"],
-                "source": article["source"],
-                "ticker_sentiment_score": ts["ticker_sentiment_score"],
-                "ticker_sentiment_label": ts["ticker_sentiment_label"],
-                "relevance_score":ts["relevance_score"]
+            for ts in article["ticker_sentiment"]:
+                if ts["ticker"] == target_ticker:
+                    
+                    article_data = {
+                        "title" : article["title"],
+                        "summary": article["summary"],
+                        "time_published": article["time_published"],
+                        "source": article["source"],
+                        "ticker_sentiment_score": ts["ticker_sentiment_score"],
+                        "ticker_sentiment_label": ts["ticker_sentiment_label"],
+                        "relevance_score":ts["relevance_score"]
 
-            }
-            articles.append(article_data)
-            break
+                    }
+                    articles.append(article_data)
+                    break
 
 df = pd.DataFrame(articles)
 
@@ -92,25 +74,24 @@ df["time_published"] = pd.to_datetime(df["time_published"], format="%Y%m%dT%H%M%
 
 
 df_filtered = df[df["relevance_score"] >= 0.5].reset_index(drop=True)
-#pipepline check
-sentiment_pipeline = pipeline("sentiment-analysis", model="distilbert-base-uncased-finetuned-sst-2-english")
-sentiments = []
-for summary in df_filtered["summary"]:
-    result = sentiment_pipeline(summary)[0]
-    label = result["label"]
-    score = result["score"]
-    signed_score = score if label == "POSITIVE" else -score
-    sentiments.append({"label": label, "signed_score":signed_score})
+# #pipepline check
+# sentiment_pipeline = pipeline("sentiment-analysis", model="distilbert-base-uncased-finetuned-sst-2-english")
+# sentiments = []
+# for summary in df_filtered["summary"]:
+#     result = sentiment_pipeline(summary)[0]
+#     label = result["label"]
+#     score = result["score"]
+#     signed_score = score if label == "POSITIVE" else -score
+#     sentiments.append({"label": label, "signed_score":signed_score})
     
-sentiment_df = pd.DataFrame(sentiments)
-df_filtered["hf_label"] = sentiment_df["label"]
-df_filtered["hf_signed_score"] = sentiment_df["signed_score"]
-pd.set_option('display.max_columns', None)
-pd.set_option('display.width', None)
-# print(df_filtered[["title", "hf_label","hf_signed_score", "ticker_sentiment_score"]])
+# sentiment_df = pd.DataFrame(sentiments)
+# df_filtered["hf_label"] = sentiment_df["label"]
+# df_filtered["hf_signed_score"] = sentiment_df["signed_score"]
+# pd.set_option('display.max_columns', None)
+# pd.set_option('display.width', None)
+# # print(df_filtered[["title", "hf_label","hf_signed_score", "ticker_sentiment_score"]])
 
- 
- 
+
 finbert_pipeline = pipeline("sentiment-analysis", model="ProsusAI/finbert")
 # this is was required since the finbert model give the three output the positive, negative and the netural
 
@@ -186,4 +167,41 @@ ax2.tick_params(axis="y", labelcolor ="tab:red")
 plt.title(f"{target_ticker}: Price VS News Sentiment ")
 fig.legend(loc="upper left", bbox_to_anchor=(0.1,0.9))
 plt.tight_layout()
-plt.show()
+# plt.show()
+
+
+import sqlite3
+
+conn = sqlite3.connect("sentiment_stock.db")
+cursor = conn.cursor()
+
+cursor.execute("""
+            CREATE TABLE IF NOT EXISTS daily_sentiment_price (
+                date TEXT,
+                ticker TEXT,
+                alpha_vantage_avg REAL,
+                finbert_avg REAL,
+                article_count INTEGER,
+                close_price REAL,
+                PRIMARY KEY(date, ticker)
+                )
+                """)
+conn.commit()
+
+merged["ticker"] = target_ticker
+merged_to_save = merged[["date", "ticker", "alpha_vantage_avg", "finbert_avg", "article_count", "Close"]]
+merged_to_save = merged_to_save.rename(columns={"Close": "close_price"})
+
+for _, row in merged_to_save.iterrows():
+    cursor.execute("""
+                INSERT OR REPLACE INTO daily_sentiment_price
+                (date, ticker, alpha_vantage_avg, finbert_avg, article_count, close_price)
+                VALUES(?, ?,?,?,?,?)
+                """, (row["date"], row["ticker"], row["alpha_vantage_avg"], row["finbert_avg"], row["article_count"], row["close_price"]))
+
+conn.commit()
+
+check = pd.read_sql("SELECT * FROM daily_sentiment_price", conn)
+print(check)
+
+
