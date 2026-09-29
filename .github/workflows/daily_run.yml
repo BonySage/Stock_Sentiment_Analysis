@@ -1,0 +1,57 @@
+name: Daily stock sentiment
+
+on:
+  schedule:
+    - cron: '30 23 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-stock-sentiment
+  cancel-in-progress: false
+
+jobs:
+  update-database:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Fetch news and update SQLite database
+        env:
+          ALPHA_VANTAGE_API_KEY: ${{ secrets.ALPHA_VANTAGE_API_KEY }}
+        run: python hello.py
+      - name: Verify database rows
+        run: |
+          python - <<'PY'
+          import sqlite3
+
+          with sqlite3.connect('sentiment_stock.db') as connection:
+              rows = connection.execute(
+                  'SELECT date, ticker, article_count, close_price '
+                  'FROM daily_sentiment_price ORDER BY date DESC, ticker LIMIT 10'
+              ).fetchall()
+              count = connection.execute(
+                  'SELECT COUNT(*) FROM daily_sentiment_price'
+              ).fetchone()[0]
+          print(f'Database contains {count} rows. Latest rows:')
+          for row in rows:
+              print(row)
+          PY
+      - name: Save updated database to the repository
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add sentiment_stock.db
+          if git diff --cached --quiet; then
+            echo 'No database changes to commit.'
+          else
+            git commit -m 'Update daily stock sentiment database'
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi

@@ -1,207 +1,195 @@
-import matplotlib.pyplot as plt
-import pandas as pd
-import requests
+"""Fetch fresh news sentiment and stock prices for each tracked ticker."""
+
+from datetime import datetime, timedelta, timezone
 import os
-from dotenv import load_dotenv
-import json
-import yfinance as yf
-from transformers import pipeline
-load_dotenv()
-api_key = os.getenv("API_KEY")
-def get_news(ticker):
-    url = f'https://www.alphavantage.co/query?function=NEWS_SENTIMENT&tickers={ticker}&apikey={api_key}'
-
-    
-
-    try:
-        r = requests.get(url)
-        
-    except requests.exceptions.RequestException as e :
-        print(f"Network error: {e}")
-        return None
-    
-    if r.status_code != 200:
-        print(f"Bad Status code: {r.status_code}") 
-        return None
-    data = r.json()
-
-    
-    if "Note" in data or "Information" in data or "Error Message" in data:
-            error_msg = data.get('Note') or data.get('Information') or data.get('Error Message')
-            print(f"API error: {error_msg}")
-            return None
-    
-    if len(data.get("feed", [])) == 0:
-        print(f"No news found for ticker: {ticker}")
-        return None
-    
-    
-    
-    return data
-
-tickers = ["AAPL", "MU", "NVDA","SNDK", "SPCX"]
-for target_ticker in tickers:
-    
-
-    result = get_news(target_ticker)
-    if result is not None:
-        articles = []
-
-        for article in result["feed"]:
-            
-            for ts in article["ticker_sentiment"]:
-                if ts["ticker"] == target_ticker:
-                    
-                    article_data = {
-                        "title" : article["title"],
-                        "summary": article["summary"],
-                        "time_published": article["time_published"],
-                        "source": article["source"],
-                        "ticker_sentiment_score": ts["ticker_sentiment_score"],
-                        "ticker_sentiment_label": ts["ticker_sentiment_label"],
-                        "relevance_score":ts["relevance_score"]
-
-                    }
-                    articles.append(article_data)
-                    break
-
-df = pd.DataFrame(articles)
-
-
-df["ticker_sentiment_score"] = df["ticker_sentiment_score"].astype(float)
-df["relevance_score"] = df["relevance_score"].astype(float)
-df["time_published"] = pd.to_datetime(df["time_published"], format="%Y%m%dT%H%M%S")
-
-
-df_filtered = df[df["relevance_score"] >= 0.5].reset_index(drop=True)
-# #pipepline check
-# sentiment_pipeline = pipeline("sentiment-analysis", model="distilbert-base-uncased-finetuned-sst-2-english")
-# sentiments = []
-# for summary in df_filtered["summary"]:
-#     result = sentiment_pipeline(summary)[0]
-#     label = result["label"]
-#     score = result["score"]
-#     signed_score = score if label == "POSITIVE" else -score
-#     sentiments.append({"label": label, "signed_score":signed_score})
-    
-# sentiment_df = pd.DataFrame(sentiments)
-# df_filtered["hf_label"] = sentiment_df["label"]
-# df_filtered["hf_signed_score"] = sentiment_df["signed_score"]
-# pd.set_option('display.max_columns', None)
-# pd.set_option('display.width', None)
-# # print(df_filtered[["title", "hf_label","hf_signed_score", "ticker_sentiment_score"]])
-
-
-finbert_pipeline = pipeline("sentiment-analysis", model="ProsusAI/finbert")
-# this is was required since the finbert model give the three output the positive, negative and the netural
-
-def to_signed_score(label,score):
-    if label.lower() == "positive":
-        return score
-    elif label.lower() == "negative":
-        return -score
-    else:
-        return 0.0
-    
-finbert_results =[]
-
-for summary in df_filtered["summary"]:
-    result = finbert_pipeline(summary)[0]
-    label = result["label"]
-    score = result["score"]
-    signed_score = to_signed_score(label, score)
-    finbert_results.append({"label": label, "signed_score": signed_score})
-
-finbert_df = pd.DataFrame(finbert_results)
-df_filtered["finbert_label"] = finbert_df["label"]
-df_filtered["finbert_signed_score"] = finbert_df["signed_score"]
-pd.set_option('display.max_columns', None)
-pd.set_option('display.width', None)
-# print(df_filtered[["title", "ticker_sentiment_score", "hf_label","hf_signed_score", "finbert_label", "finbert_signed_score"]])
-
-
-
-
-#extracting the date only
-df_filtered["date"] = df_filtered["time_published"].dt.date
-# print(df_filtered[["time_published", "date"]].head())
-
-
-#Group By
-
-daily_sentiment = df_filtered.groupby("date").agg(
-    alpha_vantage_avg = ("ticker_sentiment_score", "mean"),
-    finbert_avg = ("finbert_signed_score", "mean"),
-    article_count = ("title", "count")
-).reset_index()
-
-# print(daily_sentiment)
-
-#Now we're pulling the stock data from the yfinance
-
-#pulling the full price data from the certain data range
-price_df = yf.download(target_ticker, start= "2026-08-28", end="2026-09-03")
-price_df.columns = price_df.columns.get_level_values(0)
-price_df_reset = price_df.reset_index()
-price_df_reset["Date"] = price_df_reset["Date"].dt.date
-
-merged = pd.merge(daily_sentiment, price_df_reset, left_on="date", right_on="Date", how="inner")
-# print(merged)
-
-#Building the dual axis chart
-fig, ax1 = plt.subplots(figsize=(10,6))
-
-#price on the left axis
-ax1.plot(merged["date"], merged["Close"], color="tab:blue", marker="o", label="AAPL Close Price")
-ax1.set_xlabel("Date")
-ax1.set_ylabel("Price($)", color = "tab:blue")
-ax1.tick_params(axis="y", labelcolor="tab:blue")
-
-#sentiment on the right axis
-ax2 = ax1.twinx()
-ax2.plot(merged["date"], merged["alpha_vantage_avg"], color="tab:green", marker="s", label="Alpha Vantage Sentiment")
-ax2.plot(merged["date"], merged["finbert_avg"], color = "tab:orange", marker="^", label="FinBERT Sentiment")
-ax2.set_ylabel("Sentiment Score", color="tab:red")
-ax2.tick_params(axis="y", labelcolor ="tab:red")
-
-plt.title(f"{target_ticker}: Price VS News Sentiment ")
-fig.legend(loc="upper left", bbox_to_anchor=(0.1,0.9))
-plt.tight_layout()
-# plt.show()
-
-
 import sqlite3
 
-conn = sqlite3.connect("sentiment_stock.db")
-cursor = conn.cursor()
+from dotenv import load_dotenv
+import pandas as pd
+import requests
+from transformers import pipeline
+import yfinance as yf
 
-cursor.execute("""
-            CREATE TABLE IF NOT EXISTS daily_sentiment_price (
-                date TEXT,
-                ticker TEXT,
-                alpha_vantage_avg REAL,
-                finbert_avg REAL,
-                article_count INTEGER,
-                close_price REAL,
-                PRIMARY KEY(date, ticker)
+
+TICKERS = ("AAPL", "MU", "NVDA", "SNDK", "SPCX")
+DATABASE_PATH = "sentiment_stock.db"
+RELEVANCE_THRESHOLD = 0.5
+
+
+def get_news(ticker, api_key):
+    try:
+        response = requests.get(
+            "https://www.alphavantage.co/query",
+            params={"function": "NEWS_SENTIMENT", "tickers": ticker, "apikey": api_key},
+            timeout=30,
+        )
+        response.raise_for_status()
+    except requests.exceptions.RequestException:
+        # Requests errors may include the full URL, including its API key.
+        raise RuntimeError(f"Could not fetch Alpha Vantage news for {ticker}") from None
+    data = response.json()
+    error = data.get("Note") or data.get("Information") or data.get("Error Message")
+    if error:
+        raise RuntimeError(f"Alpha Vantage rejected {ticker}: {error}")
+    if "feed" not in data:
+        raise RuntimeError(f"Alpha Vantage returned no feed for {ticker}")
+    return data["feed"]
+
+
+def relevant_articles(feed, ticker):
+    articles = []
+    for article in feed:
+        for sentiment in article.get("ticker_sentiment", []):
+            if sentiment.get("ticker") != ticker:
+                continue
+            if float(sentiment["relevance_score"]) >= RELEVANCE_THRESHOLD:
+                articles.append(
+                    {
+                        "date": datetime.strptime(
+                            article["time_published"], "%Y%m%dT%H%M%S"
+                        ).date(),
+                        "summary": article.get("summary") or article["title"],
+                        "ticker_sentiment_score": float(
+                            sentiment["ticker_sentiment_score"]
+                        ),
+                    }
                 )
-                """)
-conn.commit()
-
-merged["ticker"] = target_ticker
-merged_to_save = merged[["date", "ticker", "alpha_vantage_avg", "finbert_avg", "article_count", "Close"]]
-merged_to_save = merged_to_save.rename(columns={"Close": "close_price"})
-
-for _, row in merged_to_save.iterrows():
-    cursor.execute("""
-                INSERT OR REPLACE INTO daily_sentiment_price
-                (date, ticker, alpha_vantage_avg, finbert_avg, article_count, close_price)
-                VALUES(?, ?,?,?,?,?)
-                """, (row["date"], row["ticker"], row["alpha_vantage_avg"], row["finbert_avg"], row["article_count"], row["close_price"]))
-
-conn.commit()
-
-check = pd.read_sql("SELECT * FROM daily_sentiment_price", conn)
-print(check)
+            break
+    return articles
 
 
+def signed_score(result):
+    label = result["label"].lower()
+    if label == "positive":
+        return result["score"]
+    if label == "negative":
+        return -result["score"]
+    return 0.0
+
+
+def daily_sentiment(articles, finbert):
+    if not articles:
+        return pd.DataFrame()
+    scores = finbert(
+        [article["summary"] for article in articles],
+        truncation=True,
+        batch_size=8,
+    )
+    rows = [
+        {
+            "date": article["date"],
+            "alpha_vantage_score": article["ticker_sentiment_score"],
+            "finbert_score": signed_score(score),
+        }
+        for article, score in zip(articles, scores)
+    ]
+    return pd.DataFrame(rows).groupby("date", as_index=False).agg(
+        alpha_vantage_avg=("alpha_vantage_score", "mean"),
+        finbert_avg=("finbert_score", "mean"),
+        article_count=("date", "size"),
+    )
+
+
+def get_prices(ticker, first_date):
+    # yfinance's end date is exclusive; include today's close when available.
+    last_date = datetime.now(timezone.utc).date() + timedelta(days=1)
+    prices = yf.download(
+        ticker,
+        start=first_date.isoformat(),
+        end=last_date.isoformat(),
+        auto_adjust=True,
+        progress=False,
+    )
+    if prices.empty:
+        return pd.DataFrame(columns=["date", "close_price"])
+    if isinstance(prices.columns, pd.MultiIndex):
+        prices.columns = prices.columns.get_level_values(0)
+    return pd.DataFrame(
+        {"date": prices.index.date, "close_price": prices["Close"].to_numpy()}
+    )
+
+
+def create_table(connection):
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS daily_sentiment_price (
+            date TEXT,
+            ticker TEXT,
+            alpha_vantage_avg REAL,
+            finbert_avg REAL,
+            article_count INTEGER,
+            close_price REAL,
+            PRIMARY KEY (date, ticker)
+        )
+        """
+    )
+
+
+def save_rows(connection, ticker, merged):
+    new_rows = 0
+    for row in merged.itertuples(index=False):
+        date = row.date.isoformat()
+        exists = connection.execute(
+            "SELECT 1 FROM daily_sentiment_price WHERE date = ? AND ticker = ?",
+            (date, ticker),
+        ).fetchone()
+        connection.execute(
+            """
+            INSERT OR REPLACE INTO daily_sentiment_price
+                (date, ticker, alpha_vantage_avg, finbert_avg,
+                 article_count, close_price)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                date,
+                ticker,
+                float(row.alpha_vantage_avg),
+                float(row.finbert_avg),
+                int(row.article_count),
+                float(row.close_price),
+            ),
+        )
+        new_rows += exists is None
+    return new_rows
+
+
+def main():
+    load_dotenv()
+    api_key = os.getenv("ALPHA_VANTAGE_API_KEY") or os.getenv("API_KEY")
+    if not api_key:
+        raise RuntimeError("Set ALPHA_VANTAGE_API_KEY (or API_KEY in local .env)")
+    if len(TICKERS) >= 25:
+        raise RuntimeError("Keep the ticker list below 25 daily API requests")
+
+    finbert = None
+    new_total = 0
+    saved_total = 0
+    with sqlite3.connect(DATABASE_PATH) as connection:
+        create_table(connection)
+        for ticker in TICKERS:
+            articles = relevant_articles(get_news(ticker, api_key), ticker)
+            if not articles:
+                print(f"{ticker}: no articles above the relevance threshold")
+                continue
+
+            if finbert is None:
+                finbert = pipeline("sentiment-analysis", model="ProsusAI/finbert")
+            sentiment = daily_sentiment(articles, finbert)
+            prices = get_prices(ticker, sentiment["date"].min())
+            merged = sentiment.merge(prices, on="date", how="inner")
+            new_count = save_rows(connection, ticker, merged)
+            new_total += new_count
+            saved_total += len(merged)
+            print(f"{ticker}: saved {len(merged)} trading days ({new_count} new)")
+
+        connection.commit()
+        total = connection.execute(
+            "SELECT COUNT(*) FROM daily_sentiment_price"
+        ).fetchone()[0]
+    print(f"Database total: {total} rows; this run: {saved_total} saved, {new_total} new")
+    if saved_total == 0:
+        raise RuntimeError("No news dates matched available stock price dates")
+
+
+if __name__ == "__main__":
+    main()
