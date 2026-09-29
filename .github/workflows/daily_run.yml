@@ -1,57 +1,35 @@
-name: Daily stock sentiment
+name: Daily Sentiment Pipeline
 
 on:
   schedule:
-    - cron: '30 23 * * *'
-  workflow_dispatch:
-
-permissions:
-  contents: write
-
-concurrency:
-  group: daily-stock-sentiment
-  cancel-in-progress: false
+    - cron: "0 13 * * *"   # 13:00 UTC = 8:00 AM Central (adjust as you like)
+  workflow_dispatch:        # lets you trigger it manually from the Actions tab
 
 jobs:
-  update-database:
+  run-pipeline:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-          cache: pip
-      - name: Install dependencies
-        run: python -m pip install -r requirements.txt
-      - name: Fetch news and update SQLite database
-        env:
-          ALPHA_VANTAGE_API_KEY: ${{ secrets.ALPHA_VANTAGE_API_KEY }}
-        run: python hello.py
-      - name: Verify database rows
-        run: |
-          python - <<'PY'
-          import sqlite3
+      - name: Check out repo
+        uses: actions/checkout@v4
 
-          with sqlite3.connect('sentiment_stock.db') as connection:
-              rows = connection.execute(
-                  'SELECT date, ticker, article_count, close_price '
-                  'FROM daily_sentiment_price ORDER BY date DESC, ticker LIMIT 10'
-              ).fetchall()
-              count = connection.execute(
-                  'SELECT COUNT(*) FROM daily_sentiment_price'
-              ).fetchone()[0]
-          print(f'Database contains {count} rows. Latest rows:')
-          for row in rows:
-              print(row)
-          PY
-      - name: Save updated database to the repository
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run pipeline
+        env:
+          API_KEY: ${{ secrets.API_KEY }}
+        run: python pipeline.py
+
+      - name: Commit updated database
         run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git config --global user.name "github-actions"
+          git config --global user.email "actions@github.com"
           git add sentiment_stock.db
-          if git diff --cached --quiet; then
-            echo 'No database changes to commit.'
-          else
-            git commit -m 'Update daily stock sentiment database'
-            git push origin "HEAD:${GITHUB_REF_NAME}"
-          fi
+          git add pipeline_errors.log 2>/dev/null || true
+          git diff --cached --quiet || git commit -m "Daily pipeline run: $(date -u +%Y-%m-%d)"
+          git push
