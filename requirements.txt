@@ -4,3 +4,5 @@ python-dotenv
 transformers
 yfinance
 torch
+streamlit
+matplotlib

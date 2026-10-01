@@ -19,12 +19,23 @@ jobs:
           python-version: "3.12"
 
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+
 
       - name: Run pipeline
         env:
           API_KEY: ${{ secrets.API_KEY }}
         run: python pipeline.py
+
+      - name: Run backfill
+        continue-on-error: true 
+
+        timeout-minutes: 90
+        env:
+          API_KEY: ${{ secrets.API_KEY }}
+        run: python backfill.py
 
       - name: Commit updated database
         run: |
