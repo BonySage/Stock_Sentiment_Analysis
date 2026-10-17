@@ -1,0 +1,75 @@
+# TEMPLATE, not active. GitHub only runs workflows stored in .github/workflows/.
+# To use it: copy this file to .github/workflows/daily_run.yml, add your news API
+# key as the repository secret API_KEY, and set DATA_END = None in data.py.
+# See live_pipeline/README.md.
+
+name: Daily data update
+
+on:
+  # Testing stage: manual runs only (Actions tab -> Daily data update -> Run workflow).
+  # Once a manual run fetches news successfully, turn the schedule on by removing the
+  # "#" from the two lines below.
+  # schedule:
+  #   - cron: "30 21 * * 1-5"   # 21:30 UTC, Mon-Fri: after the 4pm New York close
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: "What to update"
+        type: choice
+        options: ["prices news", "prices", "news"]
+        default: "prices news"
+      news_max_calls:
+        description: "Most Alpha Vantage news requests in this run"
+        default: "20"
+      seconds_between_calls:
+        description: "Pause between news requests (free plan: 15; paid plans can go lower)"
+        default: "15"
+
+permissions:
+  contents: write
+
+# Never let two runs edit and push the database at the same time
+concurrency:
+  group: data-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r live_pipeline/requirements.txt
+
+      # Prices from yfinance, then news from Alpha Vantage (scored with FinBERT).
+      # Fails only if no prices could be downloaded; a news problem is logged instead.
+      - name: Update data
+        timeout-minutes: 120
+        env:
+          API_KEY: ${{ secrets.API_KEY }}
+          NEWS_MAX_CALLS: ${{ inputs.news_max_calls || '20' }}
+          AV_SECONDS_BETWEEN_CALLS: ${{ inputs.seconds_between_calls || '15' }}
+        run: python -m live_pipeline.automation ${{ inputs.jobs || 'prices news' }}
+
+      - name: Show what was collected
+        run: |
+          sqlite3 -header -column sentiment_stock.db \
+            "SELECT job, finished_at, status, message FROM update_runs ORDER BY finished_at DESC LIMIT 2;"
+
+      - name: Commit updated database
+        run: |
+          git config --global user.name "github-actions"
+          git config --global user.email "actions@github.com"
+          git add sentiment_stock.db
+          git add live_pipeline/pipeline_errors.log 2>/dev/null || true
+          git diff --cached --quiet || git commit -m "Data update: $(date -u +%Y-%m-%d)"
+          git push

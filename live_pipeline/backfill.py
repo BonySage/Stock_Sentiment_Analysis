@@ -1,5 +1,7 @@
-''' This python file is created to get the data from the Jan 2026. and it run right after the pipeline.py.
-Runs once a day after pipeline.py (see .github/workflows/daily_run.yml).
+''' This python file is created to get the data from the Jan 2026.
+
+    python -m live_pipeline.backfill        (run from the project folder)
+
 Each run makes at most MAX_CALLS Alpha Vantage requests. The database remembers
 which date windows are finished, so each run continues where the last one stopped.
 
@@ -13,6 +15,7 @@ import os
 import sqlite3
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pandas as pd
 import requests
@@ -21,13 +24,16 @@ from dotenv import load_dotenv
 
 
 
-TICKERS = ["AAPL", "MU", "NVDA", "SNDK", "SPCX"]   # finished in this order
+TICKERS = ["AAPL", "MU", "NVDA"]   # finished in this order (SNDK and SPCX dropped: too little news)
 BACKFILL_START = datetime(2026, 1, 1, tzinfo=timezone.utc)
 LIMIT = 1000                   # most articles Alpha Vantage returns per call
 RELEVANCE_THRESHOLD = 0.5
-MAX_CALLS = int(os.getenv("BACKFILL_MAX_CALLS", "18"))   # pipeline.py uses 5 of the 25 daily calls
-DB_PATH = os.getenv("DB_PATH", "sentiment_stock.db")
-SECONDS_BETWEEN_CALLS = 15     # stays under 5 calls per minute
+MAX_CALLS = int(os.getenv("BACKFILL_MAX_CALLS", "18"))   # free plan: 25 calls a day, so a few stay spare
+HERE = Path(__file__).resolve().parent
+DB_PATH = os.getenv("DB_PATH", str(HERE.parent / "sentiment_stock.db"))
+ERROR_LOG = HERE / "pipeline_errors.log"
+# Free plan: 5 calls a minute, so 15 s apart. Paid plans allow more: lower it with the env var.
+SECONDS_BETWEEN_CALLS = float(os.getenv("AV_SECONDS_BETWEEN_CALLS", "15"))
 AV_TIME = "%Y%m%dT%H%M"        # Alpha Vantage's time_from / time_to format
 URL = "https://www.alphavantage.co/query"
 
@@ -49,7 +55,7 @@ def finbert():
 
 
 def log_error(message):
-    with open("pipeline_errors.log", "a") as log:
+    with open(ERROR_LOG, "a") as log:
         log.write(f"{datetime.now(timezone.utc):%Y-%m-%d %H:%M} backfill: {message}\n")
     print(f"ERROR: {message}")
 
@@ -158,7 +164,8 @@ def fetch_window(ticker, time_from, time_to, api_key):
     message = data.get("Note") or data.get("Information") or data.get("Error Message")
     if message:
         lower = message.lower()
-        if "rate limit" in lower or "call frequency" in lower:
+        # Account-level problems: every other window would fail the same way, so stop the run
+        if "rate limit" in lower or "call frequency" in lower or "premium" in lower:
             raise QuotaExhausted(message)
         if "no articles" in lower:
             return []
@@ -272,7 +279,7 @@ def score_new_articles(conn, batch_size=32):
 def rebuild_daily(conn, ticker, today):
     """Recompute daily averages for this ticker from stored articles, add prices, save."""
     first = BACKFILL_START.date()
-    last = (today - timedelta(days=1)).date()   # today belongs to pipeline.py
+    last = (today - timedelta(days=1)).date()   # only complete days: today is fetched on the next run
     daily = pd.read_sql(
             """SELECT date(a.time_published) AS date,
                     AVG(t.ticker_sentiment_score) AS alpha_vantage_avg,
@@ -355,12 +362,20 @@ def main():
             try:
                 process_window(conn, ticker, time_from, time_to, api_key)
                 touched.add(ticker)
-            except QuotaExhausted:
-                print("Out of Alpha Vantage calls for today. Continuing tomorrow.")
+            except QuotaExhausted as e:
+                log_error(f"stopping this run: {e}")
                 break
             except RuntimeError as e:
+                # A problem with this one window: mark it failed and move on, so one bad
+                # window can't block every ticker behind it forever
                 log_error(str(e))
-                break
+                conn.execute(
+                    """UPDATE backfill_windows SET status = 'failed', fetched_at = ?
+                       WHERE ticker = ? AND time_from = ? AND time_to = ?""",
+                    (datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                     ticker, time_from, time_to),
+                )
+                conn.commit()
 
         try:
             score_new_articles(conn)

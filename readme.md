@@ -1,34 +1,78 @@
-# Stock news sentiment tracker
+# News Mood vs. Stock Moves
 
-`hello.py` fetches fresh Alpha Vantage news for five tracked tickers, scores relevant
-article summaries with FinBERT, joins each day's scores to Yahoo Finance closing
-prices, and stores the results in `sentiment_stock.db`. News dates use the UTC date
-provided by Alpha Vantage. Only dates with an available closing price are saved.
+A data project that checks whether the mood of the news about a company moves with its stock price.
 
-## Run locally
+I collected about 27,000 news articles on **Apple, Micron and NVIDIA** (Jan to Oct 2026), scored each one for sentiment, matched it to the trading day it could affect, and compared each day's news mood with that day's price move. Everything is explorable in an interactive Streamlit dashboard.
 
-1. Install Python 3.12 and run `python -m pip install -r requirements.txt`.
-2. Put `ALPHA_VANTAGE_API_KEY=your_key` in an untracked `.env` file, or set the
-   environment variable directly. The existing local `API_KEY` name also works.
-3. Run `python hello.py`.
+![Dashboard overview](docs/dashboard-overview.png)
 
-The tracked tickers are listed in `TICKERS` near the top of `hello.py`. Each run
-makes one Alpha Vantage request per ticker. `sample_response.json` is a historical
-sample only; the script never reads it.
+## What I found
 
-## GitHub Actions setup
+**Yes, news mood and price move together, on the same day.** On days when the news is more upbeat than usual, the stock tends to go up, and the other way around.
 
-1. In the repository's **Settings → Secrets and variables → Actions**, add a
-   repository secret named `ALPHA_VANTAGE_API_KEY` with the API key as its value.
-2. Push `.github/workflows/daily_run.yml`, `requirements.txt`, and `hello.py` to
-   the repository's default branch.
-3. Open **Actions → Daily stock sentiment → Run workflow** to start one run.
-4. Check the run's **Fetch news and update SQLite database** and **Verify database
-   rows** logs. The first reports new rows; the second prints the latest ten rows.
-   Check the bot's `Update daily stock sentiment database` commit to confirm the
-   updated database was saved to the repository.
+| Stock | Same-day link (rank correlation) |
+|---|---|
+| Micron (MU) | +0.55 |
+| NVIDIA (NVDA) | +0.50 |
+| Apple (AAPL) | +0.20 |
 
-The workflow also runs daily at 23:30 UTC. It needs permission to write repository
-contents so it can commit the updated SQLite database. Repository rules that block
-bot pushes will also block this save step. Installing PyTorch and Transformers and
-downloading FinBERT can make each fresh runner slow.
+But the news **doesn't predict the next day's move**. It mostly describes what the price already did. And for Apple and NVIDIA, much of the link comes from news about the whole sector, not the company itself.
+
+## Features
+
+- **Interactive dashboard** with a dark theme: pick a stock, view 1 week, 1 month or 3 months, and click any day to see why it moved.
+- **Headlines view** showing the actual articles behind each day and their sentiment scores.
+- **Evidence tab** with the statistics over the whole history, including a version with the sector's move removed.
+- **Two sentiment sources:** Alpha Vantage's scores and FinBERT, an AI model trained on financial text. Switch between them in the settings.
+- **Noise filtering:** auto-generated fund-filing posts ("97,992 Apple shares sold by...") are removed, and you can choose between all articles that mention a stock or only those mainly about it.
+- **Statistics report** in the terminal with `python analysis.py`.
+
+![Evidence tab](docs/dashboard-evidence.png)
+
+## How it works
+
+1. **Collect:** news articles from the Alpha Vantage API and daily closing prices from yfinance, stored in SQLite.
+2. **Score:** every article is scored by FinBERT, alongside Alpha Vantage's own score.
+3. **Align:** each article is assigned to the trading day it could first affect (news after the 4 pm close counts toward the next day).
+4. **Compare:** each day's average news mood is tested against that day's % change in price.
+
+Data collection ran automatically every day with GitHub Actions until **Oct 5, 2026**, when Alpha Vantage moved news to its paid plans. The question was already answered by then, so the project ends there.
+
+## Tech stack
+
+Python, pandas, NumPy, SQLite, Streamlit, Altair, Hugging Face Transformers (FinBERT), yfinance, Alpha Vantage API, GitHub Actions
+
+## Run it
+
+```bash
+git clone https://github.com/BonySage/Project1.git
+cd Project1
+python -m pip install -r requirements.txt
+
+streamlit run app.py      # the dashboard
+python analysis.py        # the statistics report
+```
+
+No API key needed: all the collected data is included in `sentiment_stock.db`.
+
+## Project structure
+
+```
+.
+├── app.py               Streamlit dashboard
+├── analysis.py          Statistics report
+├── data.py              Shared data layer used by both
+├── sentiment_stock.db   The collected data (SQLite)
+├── requirements.txt
+├── .streamlit/          Dashboard theme
+├── docs/                Screenshots
+└── live_pipeline/       Optional: the code that collected the data
+```
+
+## Want to keep collecting news?
+
+> **Disclaimer:** the project is complete and doesn't need this. If you have an API key or news source that returns articles, start in [`live_pipeline/README.md`](live_pipeline/README.md). It explains how to restart collection and switch the dashboard to live data. It doesn't work with a free Alpha Vantage key.
+
+---
+
+Honors Contract project, Software Engineering, University of North Texas. For learning only, not investment advice.

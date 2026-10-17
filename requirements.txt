@@ -1,8 +1,4 @@
 pandas
-requests
-python-dotenv
-transformers
-yfinance
-torch
+numpy
 streamlit
-matplotlib
+altair

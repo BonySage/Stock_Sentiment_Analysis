@@ -1,0 +1,26 @@
+# Dark "cockpit" look for the dashboard (design B)
+
+[theme]
+base = "dark"
+font = "Geist:https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap"
+codeFont = "Geist Mono:https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&display=swap"
+primaryColor = "#8DB8FF"
+backgroundColor = "#0F1115"
+secondaryBackgroundColor = "#171A21"
+textColor = "#E8EAF0"
+borderColor = "#262A33"
+dataframeBorderColor = "#262A33"
+linkColor = "#8DB8FF"
+baseRadius = "medium"
+showWidgetBorder = true
+showSidebarBorder = true
+greenColor = "#3DDC97"
+redColor = "#FF8A5B"
+orangeColor = "#FF8A5B"
+blueColor = "#8DB8FF"
+grayColor = "#9097A6"
+metricValueFontWeight = 500
+
+[theme.sidebar]
+backgroundColor = "#12151B"
+secondaryBackgroundColor = "#1B1F27"

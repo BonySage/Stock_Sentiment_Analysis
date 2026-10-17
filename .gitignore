@@ -1,7 +1,4 @@
 .venv
 .env
 __pycache__/
-cache_*.json
-hello.py
-sample_response.json
 extra.txt

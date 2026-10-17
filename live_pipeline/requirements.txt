@@ -1,0 +1,10 @@
+# Everything the dashboard needs, plus what collecting new data needs
+-r ../requirements.txt
+requests
+python-dotenv
+yfinance
+transformers
+torch
+pandas
+numpy
+streamlit
