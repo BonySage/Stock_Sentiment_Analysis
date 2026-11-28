@@ -2,3 +2,5 @@
 .env
 __pycache__/
 extra.txt
+*.docx
+Claude outputs/

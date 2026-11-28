@@ -79,9 +79,63 @@ def summarize(sessions, return_col="return_pct"):
     }
 
 
+def dataset_summary(conn):
+    """Table 1 of the paper: how many articles each filter keeps, and the trading days with news."""
+    rows = []
+    for ticker in data.TICKERS:
+        rows.append({
+            "ticker": ticker,
+            "articles_mentioning": len(data.load_articles(conn, ticker, min_relevance=0.5, exclude_filings=False)),
+            "after_removing_filings": len(data.load_articles(conn, ticker, min_relevance=0.5)),
+            "mainly_about_it": len(data.load_articles(conn, ticker, min_relevance=0.9)),
+            "trading_days_with_news": len(load_sessions(conn, ticker)),
+        })
+    return pd.DataFrame(rows).set_index("ticker")
+
+
+def weekly_summary(sessions, return_col="return_pct"):
+    """Correlation of a week's mood with the same week's and the next week's return."""
+    returns = sessions[return_col]
+    same_week, same_week_p, weeks = spearman(sessions["alpha_vantage"], returns)
+    next_week, next_week_p, _ = spearman(sessions["alpha_vantage"], returns.shift(-1))
+    return {
+        "weeks": weeks,
+        "same_week_rho": same_week, "same_week_p": same_week_p,
+        "next_week_rho": next_week, "next_week_p": next_week_p,
+    }
+
+
+def print_extra_sections(conn):
+    """Figure 2 of the paper (lag profile) and the weekly correlations."""
+    print(f"\n=== Lag profile, all mentions (relevance >= {data.RELEVANCE['All mentions']}), "
+          f"vs. stock's own return ===")
+    print("Negative lag: price moved first. Positive lag: news came first.")
+    for ticker in data.TICKERS:
+        sessions = load_sessions(conn, ticker)
+        if len(sessions) < MIN_DAYS:
+            print(f"{ticker}: only {len(sessions)} trading days, skipped (need {MIN_DAYS})")
+            continue
+        print(f"\n{ticker}")
+        print(lag_profile(sessions).set_index("lag").round(3))
+
+    print(f"\n=== Weekly, all mentions (relevance >= {data.RELEVANCE['All mentions']}), "
+          f"vs. stock's own return ===")
+    rows = []
+    for ticker in data.TICKERS:
+        weeks = load_sessions(conn, ticker, bucket="W")
+        if len(weeks) < MIN_WEEKS:
+            print(f"{ticker}: only {len(weeks)} weeks, skipped (need {MIN_WEEKS})")
+            continue
+        rows.append({"ticker": ticker, **weekly_summary(weeks)})
+    if rows:
+        print(pd.DataFrame(rows).set_index("ticker").round(3))
+
+
 def main():
     pd.set_option("display.width", None)
     with data.connect() as conn:
+        print("=== Dataset summary ===")
+        print(dataset_summary(conn))
         sector_available = data.has_prices_table(conn)
         for label, relevance in data.RELEVANCE.items():
             for return_col in (["return_pct", "excess_return_pct"] if sector_available else ["return_pct"]):
@@ -95,6 +149,7 @@ def main():
                 what = "stock's own return" if return_col == "return_pct" else "return minus sector ETF"
                 print(f"\n=== {label} (relevance >= {relevance}), vs. {what} ===")
                 print(pd.DataFrame(rows).set_index("ticker").round(3))
+        print_extra_sections(conn)
         if not sector_available:
             print("\nRun `python -m live_pipeline.automation prices` once to add the sector-adjusted comparison.")
 

@@ -1,4 +1,5 @@
-pandas
-numpy
-streamlit
-altair
+pandas==3.0.5
+numpy==2.5.2
+streamlit==1.64.0
+altair==6.3.0
+vaderSentiment==3.3.2

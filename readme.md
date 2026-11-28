@@ -51,7 +51,10 @@ python -m pip install -r requirements.txt
 
 streamlit run app.py      # the dashboard
 python analysis.py        # the statistics report
+python vader_baseline.py  # FinBERT vs. Alpha Vantage vs. VADER comparison
 ```
+
+To run the tests: `python -m pip install -r requirements-dev.txt`, then `pytest`.
 
 No API key needed: all the collected data is included in `sentiment_stock.db`.
 
@@ -62,8 +65,11 @@ No API key needed: all the collected data is included in `sentiment_stock.db`.
 ├── app.py               Streamlit dashboard
 ├── analysis.py          Statistics report
 ├── data.py              Shared data layer used by both
+├── vader_baseline.py    Sentiment scorer comparison (VADER baseline)
 ├── sentiment_stock.db   The collected data (SQLite)
 ├── requirements.txt
+├── requirements-dev.txt Adds pytest
+├── tests/               Unit tests (run in CI on every push)
 ├── .streamlit/          Dashboard theme
 ├── docs/                Screenshots
 └── live_pipeline/       Optional: the code that collected the data
